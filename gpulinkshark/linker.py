@@ -84,12 +84,18 @@ class GpuLinkSHARK:
 
         project = self._get_single(Project.objects(name=self._cfg.project_name), f"Project {self._cfg.project_name!r}")
         vcs_system = self._get_single(VCSSystem.objects(project_id=project.id), f"VCSSystem for {self._cfg.project_name!r}")
-        issue_system = self._get_single(
-            IssueSystem.objects(project_id=project.id),
-            f"IssueSystem for {self._cfg.project_name!r}",
+        gh_issue_systems = [
+            (its, self._extract_github_slug(its.url))
+            for its in IssueSystem.objects(project_id=project.id)
+            if getattr(its, "url", None) and "github" in its.url.lower()
+        ]
+        if not gh_issue_systems:
+            raise OptimalPathError(f"Expected a GitHub IssueSystem for {self._cfg.project_name!r}")
+        issue_system, repo_slug = max(
+            gh_issue_systems,
+            key=lambda p: (getattr(p[0], "collection_date", None) is not None, getattr(p[0], "collection_date", None) or ""),
         )
 
-        repo_slug = self._extract_github_slug(issue_system.url)
         candidates_by_id = self._build_candidate_index(project.id, issue_system.id)
         self._log.info("Loaded %d Issue/PR candidates for %s", len(candidates_by_id), repo_slug)
 
